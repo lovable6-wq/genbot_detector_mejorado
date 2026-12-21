@@ -136,34 +136,23 @@ def import_bytes(filename, data):
         except zipfile.BadZipFile:
             raise ValueError("ZIP dañado o no válido.")
         with z:
-            def _useful(i):
-                parts = [x for x in i.filename.replace("\\", "/").split("/") if x]
-                return bool(parts) and parts[0] != "__MACOSX" and not parts[-1].startswith(".") \
-                    and parts[-1].lower().endswith((".txt", ".csv", ".json", ".log"))
-            infos = [i for i in z.infolist() if not i.is_dir() and _useful(i)]
-            if len(infos) > MAX_ZIP_FILES:
-                raise ValueError(f"Demasiados archivos dentro del ZIP ({len(infos)} útiles, máximo {MAX_ZIP_FILES}).")
+            infos = [i for i in z.infolist() if not i.is_dir()]
             if sum(i.file_size for i in infos) > MAX_IMPORT_BYTES:
                 raise ValueError("Contenido ZIP demasiado grande.")
             for info in infos:
                 path = info.filename.replace("\\", "/")
                 parts = [p for p in path.split("/") if p]
-                if path.startswith("/") or ".." in parts:
-                    continue
-                if parts and (parts[0] == "__MACOSX" or parts[-1].startswith(".")):
-                    continue
-                if not parts[-1].lower().endswith((".txt", ".csv", ".json", ".log")):
+                if not parts:
                     continue
                 plat = "generic"
                 for part in parts[:-1] + [parts[-1].rsplit(".", 1)[0]]:
                     cand = norm_platform(part.split(".")[0])
                     if cand != "generic":
                         plat = cand; break
-                text = decode(z.read(info))
-                if parts[-1].lower().endswith((".csv", ".json")):
+                if parts[-1].lower().endswith((".csv", ".json", ".zip")):
                     import_bytes(parts[-1], z.read(info)).merge_into(st)
                 else:
-                    consume(plat, kind_from_name(path), text, st)
+                    consume(plat, kind_from_name(path), decode(z.read(info)), st)
     elif name.endswith(".json"):
         try:
             obj = json.loads(decode(data))
