@@ -2,7 +2,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 from config import OWNER_ID, ADMIN_IDS, MAX_IMPORT_BYTES
-from services.importer import import_bytes, safe_value
+from services.importer import import_bytes, safe_value, summary
 from database import connect
 
 def admin(uid): return uid == OWNER_ID or uid in ADMIN_IDS
@@ -18,8 +18,8 @@ class Inventory(commands.Cog):
         try:
             if archivo.size > MAX_IMPORT_BYTES: raise ValueError("Archivo demasiado grande.")
             data = await archivo.read()
-            import_bytes(archivo.filename, data)
-            await interaction.followup.send("Importación terminada. Solo se admiten datos de demostración inertes.", ephemeral=True)
+            st = import_bytes(archivo.filename, data)
+            await interaction.followup.send(summary(st)[:1900], ephemeral=True)
         except Exception as e:
             await interaction.followup.send(f"No se pudo importar: {str(e)[:300]}", ephemeral=True)
 

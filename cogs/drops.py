@@ -3,8 +3,9 @@ from discord import app_commands
 from discord.ext import commands
 from database import connect
 from services.demo_links import make_demo_links
-from services.importer import safe_value
+from services.importer import safe_value, import_bytes, summary
 import re
+from config import MAX_IMPORT_BYTES
 
 def parse_channel_id(raw):
     m = re.fullmatch(r"\s*(?:<#)?(\d{15,25})>?\s*", raw or "")
@@ -34,7 +35,8 @@ class Drops(commands.Cog):
         cantidad="Cantidad de registros",
         tipo="Formato de publicación",
         cookie="Cookie demo manual (DEMO_COOKIE_...), opcional",
-        enlace="Enlace demo manual (https://...example.invalid/...), opcional"
+        enlace="Enlace demo manual (https://...example.invalid/...), opcional",
+        archivo="ZIP o TXT con registros demo (se autodetectan y se publican)"
     )
     @app_commands.choices(
         plataforma=[app_commands.Choice(name=x, value=x) for x in PLATFORMS],
@@ -48,7 +50,8 @@ class Drops(commands.Cog):
     async def drop(self, interaction: discord.Interaction, plataforma: str,
                    cantidad: app_commands.Range[int,1,10] = 1,
                    canal_id: str = "", tipo: str = "automatico",
-                   cookie: str = "", enlace: str = ""):
+                   cookie: str = "", enlace: str = "",
+                   archivo: discord.Attachment = None):
         await interaction.response.defer(ephemeral=True, thinking=True)
         if canal_id.strip():
             cid = parse_channel_id(canal_id)
@@ -84,8 +87,30 @@ class Drops(commands.Cog):
         except ValueError as e:
             return await interaction.followup.send(str(e)[:300], ephemeral=True)
 
+        uploaded = None
+        if archivo is not None:
+            try:
+                if archivo.size > MAX_IMPORT_BYTES:
+                    raise ValueError("Archivo demasiado grande.")
+                st = import_bytes(archivo.filename, await archivo.read())
+                uploaded = st.ids
+                if not uploaded:
+                    return await interaction.followup.send(
+                        "No encontré registros nuevos válidos en el archivo. " + summary(st), ephemeral=True)
+            except Exception as e:
+                return await interaction.followup.send(f"No se pudo leer el archivo: {str(e)[:300]}", ephemeral=True)
+
         with connect() as db:
-            if manual:
+            if uploaded:
+                marks = ",".join("?" * len(uploaded))
+                q = f"SELECT id,kind,payload FROM inventory WHERE id IN ({marks})"
+                args = list(uploaded)
+                if tipo != "automatico":
+                    q += " AND kind=?"; args.append(tipo)
+                rows = db.execute(q + " ORDER BY id LIMIT ?", args + [cantidad]).fetchall()
+                if not rows:
+                    return await interaction.followup.send("El archivo no tiene registros de ese tipo.", ephemeral=True)
+            elif manual:
                 rows = manual
             elif tipo == "automatico":
                 rows = db.execute(
@@ -98,7 +123,7 @@ class Drops(commands.Cog):
                     (plataforma, tipo, cantidad)
                 ).fetchall()
 
-            if not manual and len(rows) < cantidad:
+            if not manual and not uploaded and len(rows) < cantidad:
                 return await interaction.followup.send(
                     f"Stock insuficiente: hay {len(rows)} registros disponibles para esa selección.",
                     ephemeral=True
