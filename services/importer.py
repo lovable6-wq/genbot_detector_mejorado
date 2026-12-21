@@ -136,9 +136,13 @@ def import_bytes(filename, data):
         except zipfile.BadZipFile:
             raise ValueError("ZIP dañado o no válido.")
         with z:
-            infos = [i for i in z.infolist() if not i.is_dir()]
+            def _useful(i):
+                parts = [x for x in i.filename.replace("\\", "/").split("/") if x]
+                return bool(parts) and parts[0] != "__MACOSX" and not parts[-1].startswith(".") \
+                    and parts[-1].lower().endswith((".txt", ".csv", ".json", ".log"))
+            infos = [i for i in z.infolist() if not i.is_dir() and _useful(i)]
             if len(infos) > MAX_ZIP_FILES:
-                raise ValueError("Demasiados archivos dentro del ZIP.")
+                raise ValueError(f"Demasiados archivos dentro del ZIP ({len(infos)} útiles, máximo {MAX_ZIP_FILES}).")
             if sum(i.file_size for i in infos) > MAX_IMPORT_BYTES:
                 raise ValueError("Contenido ZIP demasiado grande.")
             for info in infos:
