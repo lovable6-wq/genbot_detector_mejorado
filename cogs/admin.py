@@ -13,15 +13,19 @@ class Admin(commands.Cog):
         init_db()
 
     @app_commands.command(name="setchannel", description="Configura el canal de drops para una plataforma.")
-    @app_commands.describe(plataforma="Ej. netflix, hbomax, primevideo", canal="Canal donde se publicarán drops")
-    async def setchannel(self, interaction: discord.Interaction, plataforma: str, canal: discord.TextChannel):
+    @app_commands.describe(plataforma="Ej. netflix, hbomax, primevideo", canal_id="ID del canal donde se publicarán drops")
+    async def setchannel(self, interaction: discord.Interaction, plataforma: str, canal_id: str):
         if not is_admin(interaction.user.id):
             return await interaction.response.send_message("No autorizado.", ephemeral=True)
         from database import connect
+        from cogs.drops import parse_channel_id
+        cid = parse_channel_id(canal_id)
+        if cid is None:
+            return await interaction.response.send_message("ID de canal no válido.", ephemeral=True)
         with connect() as db:
             db.execute("INSERT INTO channels(platform,channel_id) VALUES(?,?) ON CONFLICT(platform) DO UPDATE SET channel_id=excluded.channel_id",
-                       (plataforma.lower(), canal.id))
-        await interaction.response.send_message(f"Canal de **{plataforma}** configurado: {canal.mention}", ephemeral=True)
+                       (plataforma.lower(), cid))
+        await interaction.response.send_message(f"Canal de **{plataforma}** configurado: <#{cid}>", ephemeral=True)
 
     @app_commands.command(name="backup_info", description="Muestra la ubicación de la base de datos.")
     async def backup_info(self, interaction: discord.Interaction):

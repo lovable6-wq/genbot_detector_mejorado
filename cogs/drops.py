@@ -3,6 +3,12 @@ from discord import app_commands
 from discord.ext import commands
 from database import connect
 from services.demo_links import make_demo_links
+from services.importer import safe_value
+import re
+
+def parse_channel_id(raw):
+    m = re.fullmatch(r"\s*(?:<#)?(\d{15,25})>?\s*", raw or "")
+    return int(m.group(1)) if m else None
 
 PLATFORMS = ["netflix","hbomax","primevideo","disneyplus","crunchyroll","paramount","generic"]
 KINDS = ["account","cookie","link"]
@@ -24,9 +30,11 @@ class Drops(commands.Cog):
     @app_commands.command(name="drop", description="Publica registros ficticios en el canal seleccionado.")
     @app_commands.describe(
         plataforma="Plataforma",
-        canal="Canal destino",
+        canal_id="ID del canal destino (vacío = canal guardado con /setchannel)",
         cantidad="Cantidad de registros",
-        tipo="Formato de publicación"
+        tipo="Formato de publicación",
+        cookie="Cookie demo manual (DEMO_COOKIE_...), opcional",
+        enlace="Enlace demo manual (https://...example.invalid/...), opcional"
     )
     @app_commands.choices(
         plataforma=[app_commands.Choice(name=x, value=x) for x in PLATFORMS],
@@ -38,10 +46,28 @@ class Drops(commands.Cog):
         ]
     )
     async def drop(self, interaction: discord.Interaction, plataforma: str,
-                   canal: discord.TextChannel, cantidad: app_commands.Range[int,1,10],
-                   tipo: str = "automatico"):
+                   cantidad: app_commands.Range[int,1,10] = 1,
+                   canal_id: str = "", tipo: str = "automatico",
+                   cookie: str = "", enlace: str = ""):
         await interaction.response.defer(ephemeral=True, thinking=True)
-        me = interaction.guild.me
+        if canal_id.strip():
+            cid = parse_channel_id(canal_id)
+            if cid is None:
+                return await interaction.followup.send("ID de canal no válido.", ephemeral=True)
+        else:
+            with connect() as db:
+                row = db.execute("SELECT channel_id FROM channels WHERE platform=?", (plataforma,)).fetchone()
+            if not row:
+                return await interaction.followup.send(
+                    "Indica un ID de canal o configura uno con /setchannel.", ephemeral=True)
+            cid = row["channel_id"]
+        try:
+            canal = self.bot.get_channel(cid) or await self.bot.fetch_channel(cid)
+        except (discord.NotFound, discord.Forbidden):
+            return await interaction.followup.send("No encuentro ese canal o el bot no tiene acceso.", ephemeral=True)
+        if not isinstance(canal, (discord.TextChannel, discord.Thread)):
+            return await interaction.followup.send("El ID no es de un canal de texto.", ephemeral=True)
+        me = canal.guild.me
         perms = canal.permissions_for(me)
         if not perms.send_messages or not perms.embed_links:
             return await interaction.followup.send(
@@ -49,8 +75,19 @@ class Drops(commands.Cog):
                 ephemeral=True
             )
 
+        manual = []
+        try:
+            if cookie.strip():
+                manual.append({"id": None, "kind": "cookie", "payload": safe_value(cookie, "cookie")})
+            if enlace.strip():
+                manual.append({"id": None, "kind": "link", "payload": safe_value(enlace, "link")})
+        except ValueError as e:
+            return await interaction.followup.send(str(e)[:300], ephemeral=True)
+
         with connect() as db:
-            if tipo == "automatico":
+            if manual:
+                rows = manual
+            elif tipo == "automatico":
                 rows = db.execute(
                     "SELECT id,kind,payload FROM inventory WHERE platform IN (?, 'generic') AND used=0 ORDER BY RANDOM() LIMIT ?",
                     (plataforma, cantidad)
@@ -61,7 +98,7 @@ class Drops(commands.Cog):
                     (plataforma, tipo, cantidad)
                 ).fetchall()
 
-            if len(rows) < cantidad:
+            if not manual and len(rows) < cantidad:
                 return await interaction.followup.send(
                     f"Stock insuficiente: hay {len(rows)} registros disponibles para esa selección.",
                     ephemeral=True
@@ -99,7 +136,7 @@ class Drops(commands.Cog):
                     "Discord rechazó el envío. Revisa los permisos del bot.",
                     ephemeral=True
                 )
-            db.executemany("UPDATE inventory SET used=1 WHERE id=?", [(r["id"],) for r in rows])
+            db.executemany("UPDATE inventory SET used=1 WHERE id=?", [(r["id"],) for r in rows if r["id"] is not None])
             db.execute(
                 "INSERT INTO drops_log(platform,channel_id,count) VALUES(?,?,?)",
                 (plataforma, canal.id, len(rows))
