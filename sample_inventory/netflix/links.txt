@@ -1,0 +1,3 @@
+https://netflix.example.invalid/demo/tv/NETFLIX-TV-001
+https://netflix.example.invalid/demo/pc/NETFLIX-PC-001
+https://netflix.example.invalid/demo/mobile/NETFLIX-MOB-001
