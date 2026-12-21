@@ -4,8 +4,8 @@ from collections import Counter
 
 MAX_BYTES = 8 * 1024 * 1024
 MAX_FILES = 250
-FAKE_COOKIE = re.compile(r"(?i)\b(?:DEMO_COOKIE_|COOKIE_DEMO_)[A-Z0-9_.-]{3,120}\b")
-FAKE_EMAIL = re.compile(r"(?i)\b[A-Z0-9._%+-]+@(?:example\.invalid|demo\.invalid)\b")
+FAKE_COOKIE = re.compile(r"(?i)\b(?:DEMO_COOKIE|COOKIE_DEMO|COOKIE-DEMO|DEMO-COOKIE)[_:-][A-Z0-9_.:-]{3,120}")
+FAKE_EMAIL = re.compile(r"(?i)\b[A-Z0-9._%+-]+@(?:[A-Z0-9-]+\.)*(?:example|demo)\.invalid\b")
 FAKE_PASSWORD = re.compile(r"(?i)\b(?:PASS-DEMO|DEMO_PASS_)[A-Z0-9._!-]{3,100}\b")
 REAL_SESSION = re.compile(
     r"(?i)\b(?:netflixid|secure-netflixid|sid|sessionid|auth_token|access_token|refresh_token|"
